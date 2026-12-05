@@ -14,7 +14,6 @@
     "export.summary.done": "UID {0} · 道具 {1} 种 · 奇波 {2}（{3} 种）",
     "export.summary.exporting": "正在导出：{0}",
     "export.summary.failed": "导出失败：{0}",
-    "export.summary.waiting": "等待进入世界",
     "plugin.description": "导出家园、包裹与仓库的奇波数据，并按安全规则放生奇波",
     "release.clear_all": "取消全选（{0}）",
     "release.error.at_work": "奇波在岗上",

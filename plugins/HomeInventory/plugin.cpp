@@ -24,6 +24,8 @@
 #include "release_assist.hpp"
 #include "release_scan.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <Windows.h>
 
 #include <atomic>
@@ -60,6 +62,17 @@ constexpr auto kConfigSchema = R"json({
   }
 })json";
 
+// Reads a document of the plugin, and gives an empty one when the document
+// is not of the shape that is wanted.
+nlohmann::json ReadDocument(const std::string& text) {
+    if (text.empty()) return nlohmann::json::object();
+    try {
+        return nlohmann::json::parse(text);
+    } catch (...) {
+        return nlohmann::json::object();
+    }
+}
+
 struct Settings final {
     // Whether the data is written down again and again while the game runs.
     bool autoRefresh{false};
@@ -69,33 +82,25 @@ struct Settings final {
     // The rules of the release assistant.
     std::string release;
     std::string to_json() const {
-        std::string text = "{\"autoRefresh\":";
-        text += autoRefresh ? "true" : "false";
-        text += ",\"refreshSeconds\":";
-        text += std::to_string(refreshSeconds);
-        text += ",\"release\":";
-        text += release;
-        text += "}";
-        return text;
+        nlohmann::json document;
+        document["autoRefresh"] = autoRefresh;
+        document["refreshSeconds"] = refreshSeconds;
+        document["release"] = ReadDocument(release);
+        return document.dump();
     }
     void from_json(const std::string& text) {
-        autoRefresh = text.find("\"autoRefresh\":true") != std::string::npos;
-        const auto at = text.find("\"refreshSeconds\":");
-        if (at != std::string::npos) {
-            const auto value = std::strtoul(text.c_str() + at + 16, nullptr, 10);
+        const auto document = ReadDocument(text);
+        if (!document.is_object()) return;
+        const auto refresh = document.find("autoRefresh");
+        if (refresh != document.end() && refresh->is_boolean())
+            autoRefresh = refresh->get<bool>();
+        const auto seconds = document.find("refreshSeconds");
+        if (seconds != document.end() && seconds->is_number_integer()) {
+            const auto value = seconds->get<int>();
             if (value >= 5 && value <= 300) refreshSeconds = static_cast<std::uint32_t>(value);
         }
-        const auto rules = text.find("\"release\":");
-        if (rules != std::string::npos) {
-            const auto brace = text.find('{', rules);
-            if (brace != std::string::npos) {
-                int depth = 0;
-                for (std::size_t index = brace; index < text.size(); ++index) {
-                    if (text[index] == '{') ++depth;
-                    else if (text[index] == '}') { --depth; if (!depth) { release = text.substr(brace, index - brace + 1); break; } }
-                }
-            }
-        }
+        const auto rules = document.find("release");
+        if (rules != document.end() && rules->is_object()) release = rules->dump();
     }
 };
 
@@ -130,7 +135,9 @@ struct Report final {
             const std::array<std::string_view, 1> values{step};
             return text.Format("export.summary.exporting", "the export runs: {0}", values);
         }
-        return text.Text("export.summary.waiting", "waiting for the world");
+        // Nothing is said before there is something to say, for a text that
+        // says nothing is a text that is of no use to the player.
+        return {};
     }
 };
 
@@ -860,7 +867,7 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
             if (grade >= 1 && grade <= 9) {
                 c.releaseConfig.minGradeRank = static_cast<int>(grade);
                 c.settings.release = c.releaseConfig.to_json();
-                c.saves.Queue(c.releaseConfig.to_json());
+                c.saves.Queue(c.settings.to_json());
                 rulesChanged();
             }
         }
@@ -871,7 +878,7 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
             if (labor >= 1 && labor <= 50) {
                 c.releaseConfig.laborTopN = static_cast<int>(labor);
                 c.settings.release = c.releaseConfig.to_json();
-                c.saves.Queue(c.releaseConfig.to_json());
+                c.saves.Queue(c.settings.to_json());
                 rulesChanged();
             }
         }
@@ -882,7 +889,7 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
             if (talent >= 1 && talent <= 50) {
                 c.releaseConfig.matchedTalentLaborTopN = static_cast<int>(talent);
                 c.settings.release = c.releaseConfig.to_json();
-                c.saves.Queue(c.releaseConfig.to_json());
+                c.saves.Queue(c.settings.to_json());
                 rulesChanged();
             }
         }
@@ -892,7 +899,7 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
             if (speed >= 100 && speed <= 20000) {
                 c.releaseConfig.minMountSpeedCoeff = static_cast<int>(speed);
                 c.settings.release = c.releaseConfig.to_json();
-                c.saves.Queue(c.releaseConfig.to_json());
+                c.saves.Queue(c.settings.to_json());
                 rulesChanged();
             }
         }
@@ -901,7 +908,7 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
                             "Keep the first pets of the game and their lines")), &starters)) {
             c.releaseConfig.protectStarters = starters != 0;
             c.settings.release = c.releaseConfig.to_json();
-            c.saves.Queue(c.releaseConfig.to_json());
+            c.saves.Queue(c.settings.to_json());
             rulesChanged();
         }
         auto one = c.releaseConfig.keepOnePerSpecies ? 1 : 0;
@@ -909,7 +916,7 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
                             "Keep one pet of every species")), &one)) {
             c.releaseConfig.keepOnePerSpecies = one != 0;
             c.settings.release = c.releaseConfig.to_json();
-            c.saves.Queue(c.releaseConfig.to_json());
+            c.saves.Queue(c.settings.to_json());
             rulesChanged();
         }
         auto fastest = c.releaseConfig.protectFastestPerMount ? 1 : 0;
@@ -917,7 +924,7 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
                             "Keep the fastest mount of every species")), &fastest)) {
             c.releaseConfig.protectFastestPerMount = fastest != 0;
             c.settings.release = c.releaseConfig.to_json();
-            c.saves.Queue(c.releaseConfig.to_json());
+            c.saves.Queue(c.settings.to_json());
             rulesChanged();
         }
     }
@@ -1356,6 +1363,10 @@ CabbirdStatusV1 Load(const CabbirdHostApiV1* host, void** output) noexcept {
                                                      {bytes.data(), bytes.size()}, &size);
                 if (Succeeded(reading) && version == 1 && size <= bytes.size())
                     c->settings.from_json(std::string(reinterpret_cast<const char*>(bytes.data()), size));
+                // The rules of the release assistant are a part of the
+                // settings, and they are given back to the rules.
+                if (!c->settings.release.empty())
+                    c->releaseConfig.from_json(c->settings.release);
             }
         }
         // The directory the files of the export are written into.
