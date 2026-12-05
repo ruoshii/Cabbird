@@ -44,7 +44,7 @@ end
 local function say(text)
   local parts = {}
   for _, part in ipairs(text) do parts[#parts + 1] = tostring(part) end
-  pcall(function() print("[home-inventory] " .. table.concat(parts, " ")) end)
+  pcall(function() print("[kibo-release] " .. table.concat(parts, " ")) end)
 end
 
 -- The way of the game that gives a pet away.  It is found once and kept,

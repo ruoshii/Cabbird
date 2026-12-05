@@ -19,7 +19,7 @@
 #include "cabbird/sdk/localization.hpp"
 #include "cabbird/sdk/config_save_queue.hpp"
 
-#include "HomeInventoryLuaScripts.hpp"
+#include "KiboReleaseLuaScripts.hpp"
 
 #include "release_assist.hpp"
 #include "release_scan.hpp"
@@ -45,7 +45,7 @@ using sdk::Host;
 using sdk::StringView;
 using sdk::Succeeded;
 
-constexpr auto kId = "cabbird.home-inventory";
+constexpr auto kId = "cabbird.kibo-release";
 constexpr auto kName = "Home Inventory";
 constexpr auto kLuaManager = "Lens.Framework.Managers.LuaManager";
 
@@ -428,7 +428,7 @@ CabbirdStatusV1 ReleaseScanStep(void* user, const CabbirdIl2CppApiV1* api) noexc
                     case ::homeinventory::release::Tier::SafeRelease: ++counts[3]; break;
                 }
             }
-            const std::string detail = "HomeInventory: the release assistant read " +
+            const std::string detail = "KiboRelease: the release assistant read " +
                 std::to_string(c.releasePets.size()) + " pets: " + std::to_string(counts[0]) +
                 " hard, " + std::to_string(counts[1]) + " value, " + std::to_string(counts[2]) +
                 " fodder, " + std::to_string(counts[3]) + " safe";
@@ -442,7 +442,7 @@ CabbirdStatusV1 ReleaseScanStep(void* user, const CabbirdIl2CppApiV1* api) noexc
                 for (const auto& reason : verdict.reasons) ++byReason[reason.key];
             }
             for (const auto& entry : byReason) {
-                const std::string line = "HomeInventory: the reason " + entry.first + " holds " +
+                const std::string line = "KiboRelease: the reason " + entry.first + " holds " +
                     std::to_string(entry.second) + " pets";
                 c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_INFO, StringView(line));
             }
@@ -466,7 +466,7 @@ CabbirdStatusV1 ReleaseScanStep(void* user, const CabbirdIl2CppApiV1* api) noexc
         c.releaseStatus = c.text.Text("release.status.unexpected", "unexpected failure");
         if (c.core && c.core->log) {
             const std::string detail =
-                std::string("HomeInventory: the scan of the warehouse failed: ") + why;
+                std::string("KiboRelease: the scan of the warehouse failed: ") + why;
             c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
         }
         return Success();
@@ -533,7 +533,7 @@ CabbirdStatusV1 ReleaseDoStep(void* user, const CabbirdIl2CppApiV1* api) noexcep
             "return table.concat(parts, ',')\n";
         const auto state = RunLua(runtime, doString, stateScript);
         if (c.core && c.core->log) {
-            const std::string detail = "HomeInventory: the release of the pets: " + result;
+            const std::string detail = "KiboRelease: the release of the pets: " + result;
             c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_INFO, StringView(detail));
         }
         if (result.empty() || result.rfind("asked", 0) != 0) {
@@ -552,7 +552,7 @@ CabbirdStatusV1 ReleaseDoStep(void* user, const CabbirdIl2CppApiV1* api) noexcep
             c.releaseStatus = c.text.Text("release.status.unexpected", "unexpected failure");
             if (c.core && c.core->log) {
                 const std::string detail =
-                    std::string("HomeInventory: the release of the pets failed: ") + e.what();
+                    std::string("KiboRelease: the release of the pets failed: ") + e.what();
                 c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
             }
         }
@@ -579,7 +579,7 @@ CabbirdStatusV1 ReleaseCheckStep(void* user, const CabbirdIl2CppApiV1* api) noex
         if (result.empty()) {
             if (c.core && c.core->log) {
                 const std::string detail =
-                    "HomeInventory: the release of the pets: the answer of the check is nothing";
+                    "KiboRelease: the release of the pets: the answer of the check is nothing";
                 c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
             }
             return Success();
@@ -596,7 +596,7 @@ CabbirdStatusV1 ReleaseCheckStep(void* user, const CabbirdIl2CppApiV1* api) noex
         if (parts.size() < 3) {
             if (c.core && c.core->log) {
                 const std::string detail =
-                    "HomeInventory: the release of the pets: the answer has too few parts: " + result;
+                    "KiboRelease: the release of the pets: the answer has too few parts: " + result;
                 c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
             }
             return Success();
@@ -606,7 +606,7 @@ CabbirdStatusV1 ReleaseCheckStep(void* user, const CabbirdIl2CppApiV1* api) noex
             const auto answer = std::atoi(parts.size() > 1 ? parts[1].c_str() : "0");
             if (answer != 0) {
                 const std::string detail =
-                    "HomeInventory: the release of the pets: the server refused: " + result;
+                    "KiboRelease: the release of the pets: the server refused: " + result;
                 c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
             }
         }
@@ -619,7 +619,7 @@ CabbirdStatusV1 ReleaseCheckStep(void* user, const CabbirdIl2CppApiV1* api) noex
                     "the server did not answer");
                 if (c.core && c.core->log) {
                     const std::string detail =
-                        "HomeInventory: the release of the pets: the server did not answer: " + result;
+                        "KiboRelease: the release of the pets: the server did not answer: " + result;
                     c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
                 }
             }
@@ -663,7 +663,7 @@ CabbirdStatusV1 ReleaseCheckStep(void* user, const CabbirdIl2CppApiV1* api) noex
                 c.releaseStatus = reason;
             }
             if (c.core && c.core->log) {
-                std::string detail = "HomeInventory: the release of the pets: the server refused: ";
+                std::string detail = "KiboRelease: the release of the pets: the server refused: ";
                 detail += reason;
                 detail += " | ";
                 detail += parts.size() > 4 ? parts[4] : "";
@@ -694,7 +694,7 @@ CabbirdStatusV1 ReleaseCheckStep(void* user, const CabbirdIl2CppApiV1* api) noex
         }
         c.releasePending.clear();
         if (c.core && c.core->log) {
-            const std::string detail = "HomeInventory: the release of the pets: " + c.releaseStatus;
+            const std::string detail = "KiboRelease: the release of the pets: " + c.releaseStatus;
             c.core->log(c.core->user,
                         code == 0 ? CABBIRD_CORE_LOG_LEVEL_V1_INFO : CABBIRD_CORE_LOG_LEVEL_V1_WARNING,
                         StringView(detail));
@@ -703,14 +703,14 @@ CabbirdStatusV1 ReleaseCheckStep(void* user, const CabbirdIl2CppApiV1* api) noex
     } catch (const std::exception& e) {
         if (c.core && c.core->log) {
             const std::string detail =
-                std::string("HomeInventory: the release of the pets: the check failed: ") + e.what();
+                std::string("KiboRelease: the release of the pets: the check failed: ") + e.what();
             c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
         }
         return Success();
     } catch (...) {
         if (c.core && c.core->log) {
             const std::string detail =
-                "HomeInventory: the release of the pets: the check failed in an unknown way";
+                "KiboRelease: the release of the pets: the check failed in an unknown way";
             c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
         }
         return Success();
@@ -1002,7 +1002,7 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
                     c.releasePendingNames = names;
                     c.releaseArmed = true;
                     if (c.core && c.core->log) {
-                        std::string detail = "HomeInventory: the pets that are to be given away: ";
+                        std::string detail = "KiboRelease: the pets that are to be given away: ";
                         for (const auto& name : names) {
                             detail += name;
                             detail += ", ";
@@ -1021,7 +1021,7 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
                     }
                     c.releaseArmed = false;
                     if (c.core && c.core->log) {
-                        const std::string detail = "HomeInventory: " +
+                        const std::string detail = "KiboRelease: " +
                             std::to_string(pending.size()) +
                             " pets are asked to be given away";
                         c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_INFO,
@@ -1156,9 +1156,9 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
     // number of its own, for a child that fills the rest of a window that is
     // already full is a child of nothing.
     const auto child = ui->begin_child && ui->end_child;
-    if (child) ui->begin_child(ui->user, StringView("home-inventory-release-list"), 0.0f, 240.0f, 0);
+    if (child) ui->begin_child(ui->user, StringView("kibo-release-list"), 0.0f, 240.0f, 0);
     if (ui->begin_table && ui->table_next_row && ui->table_next_column && ui->end_table) {
-        if (ui->begin_table(ui->user, StringView("home-inventory-release-grid"), 4,
+        if (ui->begin_table(ui->user, StringView("kibo-release-grid"), 4,
                 CABBIRD_UI_TABLE_V1_SIZING_STRETCH_PROP, 0, 0)) {
             for (const auto& row : rows) {
                 ui->table_next_row(ui->user);
@@ -1232,7 +1232,7 @@ CabbirdStatusV1 ExportStep(void* user, const CabbirdIl2CppApiV1* api) noexcept {
             c.report.step = stepName;
         }
         if (c.core && c.core->log) {
-            const std::string detail = "HomeInventory: the export runs the step of " + stepName;
+            const std::string detail = "KiboRelease: the export runs the step of " + stepName;
             c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_INFO, StringView(detail));
         }
         const auto result = RunLua(runtime, c.luaDoString, script);
@@ -1275,7 +1275,7 @@ CabbirdStatusV1 ExportStep(void* user, const CabbirdIl2CppApiV1* api) noexcept {
                     "the pets could not be read");
                 if (c.core && c.core->log) {
                     const std::string detail =
-                        "HomeInventory: the export failed: the pets could not be read: " + result;
+                        "KiboRelease: the export failed: the pets could not be read: " + result;
                     c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING,
                                 StringView(detail));
                 }
@@ -1294,7 +1294,7 @@ CabbirdStatusV1 ExportStep(void* user, const CabbirdIl2CppApiV1* api) noexcept {
                     "the pets could not be read");
                 if (c.core && c.core->log) {
                     const std::string detail =
-                        "HomeInventory: the export failed: the pets could not be read: " + result;
+                        "KiboRelease: the export failed: the pets could not be read: " + result;
                     c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING,
                                 StringView(detail));
                 }
@@ -1330,7 +1330,7 @@ CabbirdStatusV1 ExportStep(void* user, const CabbirdIl2CppApiV1* api) noexcept {
             c.report.error.clear();
         }
         if (c.core && c.core->log) {
-            std::string detail = "HomeInventory: the data of the player was written down";
+            std::string detail = "KiboRelease: the data of the player was written down";
             c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_INFO, StringView(detail));
         }
         c.step = 4;
@@ -1341,13 +1341,13 @@ CabbirdStatusV1 ExportStep(void* user, const CabbirdIl2CppApiV1* api) noexcept {
             c.report.stage = "failed";
             c.report.error = c.text.Text("export.error.unexpected", "unexpected failure");
             if (c.core && c.core->log) {
-                const std::string detail = std::string("HomeInventory: the export failed: ") + e.what();
+                const std::string detail = std::string("KiboRelease: the export failed: ") + e.what();
                 c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
             }
             c.step = 4;
         }
         if (c.core && c.core->log) {
-            const std::string detail = std::string("HomeInventory: the export failed: ") + e.what();
+            const std::string detail = std::string("KiboRelease: the export failed: ") + e.what();
             c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
         }
     } catch (...) {
@@ -1358,7 +1358,7 @@ CabbirdStatusV1 ExportStep(void* user, const CabbirdIl2CppApiV1* api) noexcept {
             c.step = 4;
         }
         if (c.core && c.core->log) {
-            const std::string detail = "HomeInventory: the export failed unexpectedly";
+            const std::string detail = "KiboRelease: the export failed unexpectedly";
             c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
         }
     }
@@ -1432,7 +1432,7 @@ CabbirdStatusV1 Load(const CabbirdHostApiV1* host, void** output) noexcept {
                     if (!wide.empty()) c->stateDirectory = wide + L'\\';
                 }
                 if (c->core && c->core->log) {
-                    const std::string detail = "HomeInventory: the files are written into " + text;
+                    const std::string detail = "KiboRelease: the files are written into " + text;
                     c->core->log(c->core->user, CABBIRD_CORE_LOG_LEVEL_V1_INFO, StringView(detail));
                 }
             }
@@ -1475,7 +1475,7 @@ CabbirdStatusV1 Stop(void* raw, std::uint32_t) noexcept {
         auto& c = *static_cast<Context*>(raw);
         c.running.store(false, std::memory_order_release);
         if (!c.saves.Flush() && c.core && c.core->log) {
-            const std::string detail = "HomeInventory: the settings could not be saved";
+            const std::string detail = "KiboRelease: the settings could not be saved";
             c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
         }
         if (c.window.id) {

@@ -214,31 +214,31 @@ cabbird_add_plugin(RarityScan
     PACKAGE_NAME RarityScan)
 target_link_libraries(RarityScan PRIVATE nlohmann_json::nlohmann_json)
 
-cabbird_add_plugin(HomeInventory
-    SOURCES plugins/HomeInventory/plugin.cpp
-            plugins/HomeInventory/release_assist.cpp
-            plugins/HomeInventory/release_scan.cpp
-    MANIFEST plugins/HomeInventory/manifest.json
-    PACKAGE_NAME HomeInventory)
-target_link_libraries(HomeInventory PRIVATE nlohmann_json::nlohmann_json)
-set(HOMEINVENTORY_LUA_DIR "${CMAKE_CURRENT_LIST_DIR}/../plugins/HomeInventory/lua")
-set(HOMEINVENTORY_LUA_HEADER "${CMAKE_CURRENT_BINARY_DIR}/HomeInventoryLuaScripts.hpp")
+cabbird_add_plugin(KiboRelease
+    SOURCES plugins/KiboRelease/plugin.cpp
+            plugins/KiboRelease/release_assist.cpp
+            plugins/KiboRelease/release_scan.cpp
+    MANIFEST plugins/KiboRelease/manifest.json
+    PACKAGE_NAME KiboRelease)
+target_link_libraries(KiboRelease PRIVATE nlohmann_json::nlohmann_json)
+set(KIBORELEASE_LUA_DIR "${CMAKE_CURRENT_LIST_DIR}/../plugins/KiboRelease/lua")
+set(KIBORELEASE_LUA_HEADER "${CMAKE_CURRENT_BINARY_DIR}/KiboReleaseLuaScripts.hpp")
 add_custom_command(
-    OUTPUT "${HOMEINVENTORY_LUA_HEADER}"
+    OUTPUT "${KIBORELEASE_LUA_HEADER}"
     COMMAND ${CMAKE_COMMAND}
-            -DSOURCE_DIR=${HOMEINVENTORY_LUA_DIR}
-            -DOUTPUT=${HOMEINVENTORY_LUA_HEADER}
+            -DSOURCE_DIR=${KIBORELEASE_LUA_DIR}
+            -DOUTPUT=${KIBORELEASE_LUA_HEADER}
             -P "${CMAKE_CURRENT_LIST_DIR}/EmbedPluginLua.cmake"
-    DEPENDS ${HOMEINVENTORY_LUA_DIR}/export.lua
-            ${HOMEINVENTORY_LUA_DIR}/pet_init.lua
-            ${HOMEINVENTORY_LUA_DIR}/pet_batch.lua
-            ${HOMEINVENTORY_LUA_DIR}/pet_finish.lua
-            ${HOMEINVENTORY_LUA_DIR}/release_scan.lua
-            ${HOMEINVENTORY_LUA_DIR}/release_do.lua
-            ${HOMEINVENTORY_LUA_DIR}/release_check.lua
+    DEPENDS ${KIBORELEASE_LUA_DIR}/export.lua
+            ${KIBORELEASE_LUA_DIR}/pet_init.lua
+            ${KIBORELEASE_LUA_DIR}/pet_batch.lua
+            ${KIBORELEASE_LUA_DIR}/pet_finish.lua
+            ${KIBORELEASE_LUA_DIR}/release_scan.lua
+            ${KIBORELEASE_LUA_DIR}/release_do.lua
+            ${KIBORELEASE_LUA_DIR}/release_check.lua
             "${CMAKE_CURRENT_LIST_DIR}/EmbedPluginLua.cmake"
             "${CMAKE_CURRENT_LIST_DIR}/EmbedBytes.cmake"
-    COMMENT "Embedding the Lua scripts of HomeInventory"
+    COMMENT "Embedding the Lua scripts of KiboRelease"
     VERBATIM)
-target_sources(HomeInventory PRIVATE "${HOMEINVENTORY_LUA_HEADER}")
-target_include_directories(HomeInventory PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_sources(KiboRelease PRIVATE "${KIBORELEASE_LUA_HEADER}")
+target_include_directories(KiboRelease PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
