@@ -60,8 +60,8 @@ constexpr uint32_t kFillIntervalMilliseconds = 100;
 // How often the fill says what it saw, in seconds.
 constexpr uint32_t kReportIntervalSeconds = 30;
 // The number of the living entities of the game that are read at most. The
-// list of the game holds a few hundred of them and the number is a bound on
-// the work and not on the game.
+// list of the game holds a few hundred of them, and the number is a bound
+// on the work of one fill and not on the game.
 constexpr std::int32_t kMaximumLiving = 4096;
 
 // The name of the class of an object.
@@ -88,11 +88,19 @@ const char* RawClassName(const CabbirdIl2CppApiV1* api, CabbirdIl2CppObjectV1* o
 // The name the runtime gives has the namespace in front of it, and the
 // namespace is the same for every class of the game, so the tail is what
 // says which class it is.
+//
+// The name is a string of the runtime's own, and it has to be given back to
+// it, so it is copied here and the original is released. Leaving it behind
+// would leak a string for every entity of the world, ten times a second.
 std::string ClassNameOf(const CabbirdIl2CppApiV1* api, CabbirdIl2CppObjectV1* object) {
+    if (!api || !api->il2cpp_free) return {};
     const char* name = RawClassName(api, object);
     if (!name) return {};
-    const char* dot = std::strrchr(name, '.');
-    return dot ? std::string(dot + 1) : std::string(name);
+    std::string owned;
+    owned.assign(name);
+    api->il2cpp_free(const_cast<char*>(name));
+    const char* dot = std::strrchr(owned.c_str(), '.');
+    return dot ? std::string(dot + 1) : owned;
 }
 
 // A method that gives a value back.
