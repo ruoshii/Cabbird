@@ -526,80 +526,6 @@ for _, p in pairs(raw_pets) do
 end
 
 
--- 游戏的网络：插件要知道怎么请游戏放生，而游戏不说，所以插件自己看
-local net_info = {}
-local net = rawget(_G, 'L_Net')
-if type(net) == "table" then
-  local names = {}
-  for k, v in pairs(net) do names[#names + 1] = tostring(k) .. ":" .. type(v) end
-  table.sort(names)
-  net_info.net = table.concat(names, " ")
-  -- sendMessage 的参数：debug.getinfo 给出的是参数个数
-  local info = debug.getinfo(net.sendMessage, "u")
-  if info then
-    net_info.send_args = "n=" .. tostring(info.nparams) .. " vararg=" .. tostring(info.isvararg)
-  end
-  -- GetMessageKey 是什么
-  local okG, mk = pcall(function() return net.GetMessageKey(6512) end)
-  net_info.msgkey = tostring(okG) .. ":" .. tostring(mk)
-  -- addListener 的参数个数
-  local info2 = debug.getinfo(net.addListener, "u")
-  if info2 then net_info.add_args = "n=" .. tostring(info2.nparams) end
-else
-  net_info.net = "no-net"
-end
--- 所有的全局表：找发消息的入口
-local globals = {}
-for k, v in pairs(_G) do
-  if type(v) == "table" and type(k) == "string" then
-    local fns = {}
-    for fk, fv in pairs(v) do
-      if type(fv) == "function" then fns[#fns + 1] = tostring(fk) end
-    end
-    if #fns > 0 then
-      table.sort(fns)
-      globals[#globals + 1] = k .. "=" .. table.concat(fns, ",")
-    end
-  end
-end
-table.sort(globals)
-net_info.globals = table.concat(globals, " ")
-
-local okp, proto = pcall(require, 'proto.MsgGenCode')
-if okp and proto then
-  local rel = {}
-  for k, v in pairs(proto) do
-    if type(k) == "string" and k:find("Release") then
-      local extra = ""
-      if type(v) == "table" then
-        local fields = {}
-        for fk, fv in pairs(v) do fields[#fields + 1] = tostring(fk) .. "=" .. type(fv) end
-        table.sort(fields)
-        extra = "{" .. table.concat(fields, " ") .. "}"
-      elseif type(v) == "number" then
-        extra = "=" .. tostring(v)
-      end
-      rel[#rel + 1] = k .. ":" .. type(v) .. extra
-    end
-  end
-  table.sort(rel)
-  net_info.proto = table.concat(rel, " ")
-  -- 消息号是 6512 的那些名字
-  local ids = {}
-  for k, v in pairs(proto) do
-    if type(k) == "string" and type(v) == "number" and v == 6512 then ids[#ids + 1] = k end
-  end
-  table.sort(ids)
-  net_info.id6512 = table.concat(ids, " ")
-  -- 放生消息自己的字段
-  for _, name in ipairs({ "CSReleasePet", "CSDelPet", "DelPet" }) do
-    local v = proto[name]
-    if v ~= nil then net_info["msg_" .. name] = type(v) end
-  end
-else
-  net_info.proto = "no-proto"
-end
-
 local out = {}
 out[#out + 1] = "{"
 out[#out + 1] = '  "pets": ' .. json_val(pets) .. ','
@@ -607,7 +533,6 @@ out[#out + 1] = '  "gene_rarity": ' .. json_val(gene_rarity) .. ','
 out[#out + 1] = '  "talent_names": ' .. json_val(talent_names) .. ','
 out[#out + 1] = '  "talent_level": ' .. json_val(talent_level) .. ','
 out[#out + 1] = '  "labor_names": ' .. json_val(labor_names) .. ','
-out[#out + 1] = '  "net": ' .. json_val(net_info) .. ','
 out[#out + 1] = '  "rank_names": ' .. json_val(rank_names)
 out[#out + 1] = "}"
 return table.concat(out, "\n")

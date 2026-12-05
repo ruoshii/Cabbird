@@ -379,26 +379,6 @@ CabbirdStatusV1 ReleaseScanStep(void* user, const CabbirdIl2CppApiV1* api) noexc
                 "the warehouse could not be read");
             return Success();
         }
-        // The network of the game, for the plugin asks the game to give the pets away
-        {
-            const auto at = result.find("\"net\":");
-            if (at != std::string::npos) {
-                const auto brace = result.find('{', at);
-                if (brace != std::string::npos) {
-                    int depth = 0;
-                    std::size_t end = result.size();
-                    for (std::size_t index = brace; index < result.size(); ++index) {
-                        if (result[index] == '{') ++depth;
-                        else if (result[index] == '}') { --depth; if (!depth) { end = index + 1; break; } }
-                    }
-                    const std::string net = result.substr(brace, end - brace);
-                    if (c.core && c.core->log) {
-                        const std::string detail = "HomeInventory: the net of the game: " + net;
-                        c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_INFO, StringView(detail));
-                    }
-                }
-            }
-        }
         {
             std::scoped_lock lock(c.stateMutex);
             c.releaseTables = tables;
