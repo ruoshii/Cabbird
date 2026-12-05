@@ -214,6 +214,11 @@ struct Context final {
     ULONGLONG releaseDeadline{};
     std::atomic_bool releaseScanRequested{false};
     std::atomic_bool releaseDoRequested{false};
+    // When the scan of the warehouse is to be tried again, and until when
+    // it is to be tried, for the metadata of the game is not all there
+    // while the game is loading.
+    ULONGLONG releaseScanRetry{};
+    ULONGLONG releaseScanDeadline{};
     // The probe of the network of the game.
     // The names of the pets that are to be given away, for the warning.
     std::vector<std::string> releasePendingNames;
@@ -350,6 +355,13 @@ bool WriteExport(const Context& c, const std::string& uid, const char* name, con
     stream.write(data.data(), static_cast<std::streamsize>(data.size()));
     return stream.good();
 }
+// Whether the game has not told the plugin yet what it has, for the game
+// is still loading and the metadata of it is not all there.
+bool MetadataMissing(const std::string& why) {
+    return why.find("type unavailable") != std::string::npos ||
+           why.find("method shape unavailable") != std::string::npos;
+}
+
 
 // The scan of the release assistant.
 //
@@ -437,14 +449,31 @@ CabbirdStatusV1 ReleaseScanStep(void* user, const CabbirdIl2CppApiV1* api) noexc
         }
         return Success();
     } catch (const std::exception& e) {
+        const std::string why = e.what();
+        // The metadata of the game is not all there while the game is
+        // loading, and the scan waits for it instead of failing.
+        if (MetadataMissing(why)) {
+            std::scoped_lock lock(c.stateMutex);
+            if (c.releaseScanDeadline == 0) c.releaseScanDeadline = GetTickCount64() + 30000;
+            c.releaseStage = "scanning";
+            c.releaseStatus = c.text.Text("release.status.waiting_game",
+                "the game is still loading, the warehouse is read again in a moment");
+            c.releaseScanRetry = GetTickCount64() + 1000;
+            return Success();
+        }
         std::scoped_lock lock(c.stateMutex);
         c.releaseStage = "failed";
-        c.releaseStatus = e.what();
+        c.releaseStatus = c.text.Text("release.status.unexpected", "unexpected failure");
+        if (c.core && c.core->log) {
+            const std::string detail =
+                std::string("HomeInventory: the scan of the warehouse failed: ") + why;
+            c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
+        }
         return Success();
     } catch (...) {
         std::scoped_lock lock(c.stateMutex);
         c.releaseStage = "failed";
-        c.releaseStatus = "unexpected failure";
+        c.releaseStatus = c.text.Text("release.status.unexpected", "unexpected failure");
         return Success();
     }
 }
@@ -517,14 +546,21 @@ CabbirdStatusV1 ReleaseDoStep(void* user, const CabbirdIl2CppApiV1* api) noexcep
         c.releaseDeadline = GetTickCount64() + 15000;
         return Success();
     } catch (const std::exception& e) {
-        std::scoped_lock lock(c.stateMutex);
-        c.releaseStage = "failed";
-        c.releaseStatus = e.what();
+        {
+            std::scoped_lock lock(c.stateMutex);
+            c.releaseStage = "failed";
+            c.releaseStatus = c.text.Text("release.status.unexpected", "unexpected failure");
+            if (c.core && c.core->log) {
+                const std::string detail =
+                    std::string("HomeInventory: the release of the pets failed: ") + e.what();
+                c.core->log(c.core->user, CABBIRD_CORE_LOG_LEVEL_V1_WARNING, StringView(detail));
+            }
+        }
         return Success();
     } catch (...) {
         std::scoped_lock lock(c.stateMutex);
         c.releaseStage = "failed";
-        c.releaseStatus = "unexpected failure";
+        c.releaseStatus = c.text.Text("release.status.unexpected", "unexpected failure");
         return Success();
     }
 }
@@ -846,6 +882,11 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
     if (ui->button_enabled && ui->button_enabled(ui->user,
             StringView(c.text.Text("action.scan_pets", "Read the pets of the warehouse")),
             0.0f, 0.0f, stage != "scanning" && stage != "sending")) {
+        {
+            std::scoped_lock lock(c.stateMutex);
+            c.releaseScanRetry = 0;
+            c.releaseScanDeadline = 0;
+        }
         c.releaseScanRequested.store(true, std::memory_order_release);
     }
     if (!status.empty()) ui->text(ui->user, StringView(status));
@@ -1495,11 +1536,28 @@ void UpdateRelease(void* raw) noexcept {
         auto& c = *static_cast<Context*>(raw);
         if (!c.running.load(std::memory_order_acquire)) return;
         if (!c.il2cpp || !c.il2cpp->with_runtime) return;
+        // The scan waits for the metadata of the game when the game is
+        // still loading, and it gives up when the game has not come in
+        // half a minute.
+        {
+            std::scoped_lock lock(c.stateMutex);
+            if (c.releaseScanRetry != 0 && GetTickCount64() >= c.releaseScanRetry) {
+                c.releaseScanRetry = 0;
+                if (GetTickCount64() < c.releaseScanDeadline) {
+                    c.releaseScanRequested.store(true, std::memory_order_release);
+                } else {
+                    c.releaseStage = "failed";
+                    c.releaseStatus = c.text.Text("release.status.no_lua",
+                        "the Lua of the game is not there");
+                }
+            }
+        }
         if (c.releaseScanRequested.exchange(false)) {
             {
                 std::scoped_lock lock(c.stateMutex);
                 c.releaseStage = "scanning";
-                c.releaseStatus = "the warehouse is being read";
+                c.releaseStatus = c.text.Text("release.status.scanning",
+                    "the warehouse is being read");
             }
             c.il2cpp->with_runtime(c.il2cpp->user, ReleaseScanStep, &c);
             return;
