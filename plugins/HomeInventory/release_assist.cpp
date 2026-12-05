@@ -182,7 +182,6 @@ std::string Config::to_json() const {
     document["protectFastestPerMount"] = protectFastestPerMount;
     document["keepOnePerSpecies"] = keepOnePerSpecies;
     document["whitelistSpeciesIds"] = whitelistSpeciesIds;
-    document["protectedNames"] = protectedNames;
     document["protectedPetIds"] = protectedPetIds;
     return document.dump();
 }
@@ -237,7 +236,6 @@ void Config::from_json(const std::string& text) {
     readBool("protectFastestPerMount", protectFastestPerMount);
     readBool("keepOnePerSpecies", keepOnePerSpecies);
     readNumbers("whitelistSpeciesIds", whitelistSpeciesIds);
-    readList("protectedNames", protectedNames);
     readNumbers("protectedPetIds", protectedPetIds);
 }
 
@@ -273,13 +271,11 @@ Verdict JudgeOne(const Config& config, const Tables& tables, const Pet& pet,
     // is the one who knows.
     if (pet.canNotRelease) reasons.push_back({"release.reason.game_says_no", {}});
     // The forms the player has said to keep.  The number of the form is
-    // the one that tells, for the names of the forms of the game are not
-    // written the same in every place they are shown.
+    // the one that tells, for the name of a pet of the game is written with
+    // the mark of its quality before it, and the same form is the same
+    // number whatever quality it is of.
     if (std::find(config.protectedPetIds.begin(), config.protectedPetIds.end(), pet.petId) !=
         config.protectedPetIds.end())
-        reasons.push_back({"release.reason.protected_name", {}});
-    else if (std::find(config.protectedNames.begin(), config.protectedNames.end(), pet.name) !=
-             config.protectedNames.end())
         reasons.push_back({"release.reason.protected_name", {}});
     if (config.protectStarters && IsStarter(pet))
         reasons.push_back({"release.reason.starter", {}});

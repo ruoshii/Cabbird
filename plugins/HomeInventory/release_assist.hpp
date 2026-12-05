@@ -81,11 +81,12 @@ struct Config final {
     // plugin, so they are written as the numbers of their characters.
     // The forms of the pets that are never given away, for the player has
     // said so.  The whole line of the evolution of a pet is in the list,
-    // for the forms of it have names of their own.
+    // for the forms of it are pets of their own.
     //
-    // The numbers are the numbers of the forms of the game, and the names
-    // are the names of the game and not a text of the plugin, so they are
-    // written as the numbers of their characters.
+    // A form is held by its number and not by its name, for the name of a
+    // pet of the game is written with the mark of its quality before it,
+    // and the same form is the same number whether it is of one quality or
+    // of another.
     std::vector<int> protectedPetIds{
         500258, 500259, 500260, 500244, 500245, 500246, 500261, 500262,
         500263, 500020, 500021, 500022, 500319, 500320, 500321, 500167,
@@ -93,21 +94,7 @@ struct Config final {
         500611, 500054, 500055, 500056, 500110, 500111, 500026, 500764,
         500765, 500766, 500537, 500364, 500871, 500220, 500313
     };
-    std::vector<std::string> protectedNames{
-        "\u5c0f\u82bd\u72d0", "\u84ec\u5c3e\u72d0", "\u841d\u51a0\u7075\u72d0",
-        "\u7130\u54de\u54de", "\u7130\u725b\u725b", "\u70c8\u7130\u89d2\u725b",
-        "\u6cb3\u72f8\u4ed4", "\u6ce2\u6cb3\u72f8", "\u6cb3\u72f8\u5927\u5e08",
-        "\u5c0f\u96ea\u72fc", "\u51b0\u901f\u72fc", "\u971c\u5203\u72fc",
-        "\u7b11\u822c\u82e5", "\u55d4\u6028\u574a", "\u72f1\u9b3c\u9762",
-        "\u5e7c\u96f7\u722a\u7ffc", "\u9706\u7fbd\u517d", "\u5bfc\u7535\u87b3",
-        "\u7535\u952f\u87b3", "\u96ea\u7403", "\u7ed2\u8033",
-        "\u788e\u51b0\u5154", "\u9752\u534e\u5e7c\u72d0", "\u7eee\u534e\u7075\u72d0",
-        "\u68a6\u534e\u4e5d\u5c3e", "\u9e70\u5634\u517d", "\u5c0f\u72ee\u9e6b",
-        "\u98ce\u7ffc\u72ee\u9e6b", "\u5b9d\u84dd\u96cf\u9f99", "\u78a7\u7a7a\u5e7c\u9f99",
-        "\u78a7\u7fbd\u7075\u9f99", "\u70bd\u9f99\u4ed4", "\u70bd\u714c\u9f99",
-        "\u71ce\u7130\u70bd\u9f99", "\u67ef\u745e\u590f", "\u963f\u739b\u5c14\u8482\u4e9a",
-        "\u7389\u9cde\u7384\u9f99", "\u661f\u4e91\u4f0a\u6b27", "\u7ed2\u5fc3\u5e03\u91cc\u5c3c"
-    };
+
 
     std::string to_json() const;
     void from_json(const std::string& text);
