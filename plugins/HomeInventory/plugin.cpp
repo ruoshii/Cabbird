@@ -1450,7 +1450,7 @@ CabbirdStatusV1 Start(void* raw) noexcept {
         CabbirdWindowSpecV1 spec{};
         spec.struct_size = sizeof(spec);
         spec.id = StringView(kId);
-        const auto title = c.text.Text("window.title", "Home Inventory");
+        const auto title = c.text.Text("window.title", "Kibo Release");
         spec.title = StringView(title);
         spec.initial_width = 520;
         spec.initial_height = 460;

@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
   "id": "cabbird.home-inventory",
-  "name": "Home Inventory",
+  "name": "Kibo Release",
   "author": "Cabbird",
   "license": "AGPL-3.0-only",
   "version": "1.0.0",
   "entry": "plugin.dll",
-  "description": "Exports the bag, the homestead and the pets of the player as JSON, and gives the pets that are safe away, through the way of the game itself.",
+  "description": "Gives the pets of the warehouse that are safe away, through the way of the game itself, and writes the bag, the homestead and the pets of the player down as JSON.",
   "api": {
     "major": 1,
     "minMinor": 0,

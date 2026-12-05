@@ -14,7 +14,7 @@
     "export.summary.done": "UID {0} · 道具 {1} 种 · 奇波 {2}（{3} 种）",
     "export.summary.exporting": "正在导出：{0}",
     "export.summary.failed": "导出失败：{0}",
-    "plugin.description": "导出家园、包裹与仓库的奇波数据，并按安全规则放生奇波",
+    "plugin.description": "按安全规则放生仓库里的奇波，并把包裹、家园与奇波数据导出为 JSON",
     "release.clear_all": "取消全选（{0}）",
     "release.error.at_work": "奇波在岗上",
     "release.error.cannot_release": "这只奇波不能放生",
@@ -88,6 +88,6 @@
     "release.warning": "放生奇波不可逆转，请慎重操作",
     "settings.auto_refresh": "定时自动导出",
     "settings.refresh_seconds": "两次导出之间的秒数",
-    "window.title": "奇波家园"
+    "window.title": "奇波放生"
   }
 }
