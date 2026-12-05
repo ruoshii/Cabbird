@@ -724,6 +724,8 @@ std::string ReasonText(const sdk::Localizer& text, const std::string& key,
         return text.Text("release.reason.whitelist", "of a species that is kept");
     if (key == "release.reason.game_says_no")
         return text.Text("release.reason.game_says_no", "the game says it cannot be given away");
+    if (key == "release.reason.protected_name")
+        return text.Text("release.reason.protected_name", "the player keeps it");
     if (key == "release.reason.ss")
         return text.Text("release.reason.ss", "of SS or SSS");
     if (key == "release.reason.doubles")

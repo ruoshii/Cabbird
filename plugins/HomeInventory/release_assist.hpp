@@ -76,6 +76,16 @@ struct Config final {
     bool keepOnePerSpecies{true};
     // The species that are never given away.
     std::vector<int> whitelistSpeciesIds;
+    // The names of the pets that are never given away, for the player has
+    // said so.  They are the names of the game and not a text of the
+    // plugin, so they are written as the numbers of their characters.
+    std::vector<std::string> protectedNames{
+        "\u963f\u739b\u5c14\u8482\u4e9a", "\u67ef\u745e\u590f", "\u661f\u4e91\u4f0a\u6b27",
+        "\u7ed2\u5fc3\u5e03\u91cc\u5c3c", "\u7389\u9cde\u7384\u9f99", "\u9752\u534e\u5e7c\u72d0",
+        "\u70bd\u9f99\u4ed4", "\u5b9d\u84dd\u96cf\u9f99", "\u96ea\u7403",
+        "\u9e70\u5634\u517d", "\u5bfc\u7535\u9cb3", "\u7130\u54d4\u54d4",
+        "\u5c0f\u82bd\u72d0", "\u6cb3\u72f8\u4ed4", "\u5c0f\u96ea\u72fc",
+        "\u7b11\u822c\u5ca9", "\u5e7c\u96f7\u722a\u7ffc"};
 
     std::string to_json() const;
     void from_json(const std::string& text);

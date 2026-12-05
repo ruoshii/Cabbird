@@ -182,6 +182,7 @@ std::string Config::to_json() const {
     document["protectFastestPerMount"] = protectFastestPerMount;
     document["keepOnePerSpecies"] = keepOnePerSpecies;
     document["whitelistSpeciesIds"] = whitelistSpeciesIds;
+    document["protectedNames"] = protectedNames;
     return document.dump();
 }
 
@@ -235,6 +236,7 @@ void Config::from_json(const std::string& text) {
     readBool("protectFastestPerMount", protectFastestPerMount);
     readBool("keepOnePerSpecies", keepOnePerSpecies);
     readNumbers("whitelistSpeciesIds", whitelistSpeciesIds);
+    readList("protectedNames", protectedNames);
 }
 
 namespace {
@@ -268,6 +270,10 @@ Verdict JudgeOne(const Config& config, const Tables& tables, const Pet& pet,
     // The game itself says that the pet cannot be given away, and the game
     // is the one who knows.
     if (pet.canNotRelease) reasons.push_back({"release.reason.game_says_no", {}});
+    // The names the player has said to keep.
+    if (std::find(config.protectedNames.begin(), config.protectedNames.end(), pet.name) !=
+        config.protectedNames.end())
+        reasons.push_back({"release.reason.protected_name", {}});
     if (config.protectStarters && IsStarter(pet))
         reasons.push_back({"release.reason.starter", {}});
     if (whitelist.count(pet.petId)) reasons.push_back({"release.reason.whitelist", {}});
