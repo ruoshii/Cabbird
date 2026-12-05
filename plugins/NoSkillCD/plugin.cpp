@@ -3,24 +3,31 @@
 // Clears skill cooldowns and charge for the controlled character (E/R) and the pet
 // (Q).  Enabled/disabled by the host via on_start / on_stop; no UI.
 //
-// Targets are resolved per frame from cabbird.unity.entities: the host's entity walk
-// already classifies each entity, so the filter matches the data-class string, and the
-// entity's own id is the managed data object's address.  Classes and methods are looked
-// up by name; no RVA is hard-coded.
+// The targets are the data objects of the character, the heroes and the pets, and they
+// are found in the game's own list of the entities.  The host publishes a list of them
+// too, but it refuses to publish it once the game's list has grown past a bound that
+// has nothing to do with the entities, so the game is asked directly and the plugin
+// works with any host.  Classes and methods are looked up by name; no RVA is hard-coded.
 //
 // DOMAIN: every IL2CPP call below runs inside on_update's with_runtime callback
 // (Game domain).  on_draw is a no-op.
 
 #include "cabbird/sdk/cabbird_sdk.h"
 #include "cabbird/sdk/cpp.hpp"
+#include "cabbird/sdk/il2cpp.hpp"
+#include "cabbird/sdk/localization.hpp"
 
+#include <algorithm>
 #include <atomic>
-#include <cstdarg>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <new>
+#include <span>
+#include <vector>
+#include <string>
+#include <string_view>
 
 namespace {
 
@@ -32,7 +39,7 @@ using cabbird::sdk::Ok;
 //   SkillProperty.get_skills()                        argc=0           dump.cs:271695
 //   Skill.get_coolDown()                              argc=0           dump.cs:271241
 //   CoolDown.set_currentChargeCount(Int32)            argc=1           dump.cs:271024
-//   CoolDown.chargeMaxCount (field @ 0x14)                              dump.cs:270999
+//   CoolDown.chargeMaxCount (field)                                    dump.cs:270999
 constexpr const char* kNs = "Lens.Gameplay.Modules.BigWorld";
 constexpr const char* kClsSkillCDManager = "SkillCDManager";
 constexpr const char* kClsSkillProperty  = "SkillProperty";
@@ -48,10 +55,58 @@ constexpr const char* kMGetAliveProperty = "get_aliveProperty";
 constexpr const char* kMGetMaxSp         = "get_maxSp";
 constexpr const char* kMSetSp            = "SetSp"; // (MyFloat, Boolean)
 
-// Standard IL2CPP List<T> (class) and T[] array layout.
-constexpr uintptr_t kListItems = 0x10; // T[] _items
-constexpr uintptr_t kListSize  = 0x18; // int  _size (4 bytes)
-constexpr uintptr_t kArrayData = 0x20; // array elements begin here (8-byte pointers)
+// How often the entities are filled, in milliseconds.
+constexpr uint32_t kFillIntervalMilliseconds = 100;
+// How often the fill says what it saw, in seconds.
+constexpr uint32_t kReportIntervalSeconds = 30;
+// The number of the living entities of the game that are read at most. The
+// list of the game holds a few hundred of them and the number is a bound on
+// the work and not on the game.
+constexpr std::int32_t kMaximumLiving = 4096;
+
+// The name of the class of an object.
+//
+// The read of the metadata is the one read that can fault on an object that
+// is not the one it was meant for, so it is done in a function of its own: a
+// function that needs no unwinding can be guarded.
+const char* RawClassName(const CabbirdIl2CppApiV1* api, CabbirdIl2CppObjectV1* object) noexcept {
+    if (!api || !object) return nullptr;
+    CabbirdIl2CppClassV1* klass = nullptr;
+    __try {
+        klass = api->il2cpp_object_get_class(object);
+        if (!klass) return nullptr;
+        const auto* type = api->il2cpp_class_get_type(klass);
+        if (!type) return nullptr;
+        return api->il2cpp_type_get_name(type);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// The name of the class of an object, without the namespace.
+//
+// The name the runtime gives has the namespace in front of it, and the
+// namespace is the same for every class of the game, so the tail is what
+// says which class it is.
+std::string ClassNameOf(const CabbirdIl2CppApiV1* api, CabbirdIl2CppObjectV1* object) {
+    const char* name = RawClassName(api, object);
+    if (!name) return {};
+    const char* dot = std::strrchr(name, '.');
+    return dot ? std::string(dot + 1) : std::string(name);
+}
+
+// A method that gives a value back.
+bool InvokeBool(const CabbirdIl2CppApiV1* api, const CabbirdMethodInfoV1* method, void* instance,
+                bool& value) {
+    if (!api || !method) return false;
+    CabbirdIl2CppObjectV1* exception = nullptr;
+    CabbirdIl2CppObjectV1* boxed = api->il2cpp_runtime_invoke(method, instance, nullptr, &exception);
+    if (exception || !boxed) return false;
+    const auto* storage = static_cast<const bool*>(api->il2cpp_object_unbox(boxed));
+    if (!storage) return false;
+    value = *storage;
+    return true;
+}
 
 // Never trust a pointer: only dereference values in a sane user-mode range.
 inline bool ptr_ok(uintptr_t p) {
@@ -59,9 +114,10 @@ inline bool ptr_ok(uintptr_t p) {
 }
 
 struct Ctx {
+    explicit Ctx(const CabbirdHostApiV1* host) : text(host) {}
+    cabbird::sdk::Localizer text;
     const CabbirdCoreServiceV1* core = nullptr;
     const CabbirdIl2CppServiceV1* il2cpp = nullptr;
-    const CabbirdUnityEntitiesServiceV1* entities = nullptr;
 
     // Written in on_start/on_stop, read in Game.
     std::atomic<bool> enabled{false};
@@ -83,68 +139,86 @@ struct Ctx {
     std::atomic<bool> metadata_ok{false};
 
     int32_t logged_error = -1;
-    bool logged_entities = false;
+    // When the entities were filled the last time. The fill walks the whole
+    // entity set of the game, and a cooldown is measured in seconds, so ten
+    // times a second is far more than a player can notice and a frame is a
+    // waste.
+    std::chrono::steady_clock::time_point last_fill{};
+    // When the last report about the fill was said.
+    std::chrono::steady_clock::time_point last_report{};
+    // What the last fill saw, so that the report can say it.
+    uint32_t living = 0;
+    uint32_t filled = 0;
+    uint32_t cleared = 0;
+
+    // The methods of the game's own list of the living entities. They are
+    // resolved apart from the rest, for the classes of the world are not
+    // loaded when the plugin starts, and a long time in the menu is enough
+    // for that.
+    const CabbirdMethodInfoV1* m_handle_valid = nullptr;
+    const CabbirdMethodInfoV1* m_handle_entity = nullptr;
+    CabbirdFieldInfoV1* f_manager_instance = nullptr;
+    CabbirdFieldInfoV1* f_entity_list = nullptr;
+    CabbirdFieldInfoV1* f_entity_data = nullptr;
+    CabbirdFieldInfoV1* f_world_data = nullptr;
+    bool entities_ok = false;
+    // The data objects of the character, the heroes and the pets.
+    std::vector<std::uint64_t> targets;
 };
 
-void logv(const CabbirdCoreServiceV1* core, uint32_t level, const char* fmt, ...) {
-    if (!core || !core->log) return;
-    char buf[256];
-    va_list ap;
-    va_start(ap, fmt);
-    std::vsnprintf(buf, sizeof(buf), fmt, ap);
-    va_end(ap);
-    core->log(core->user, level, StringView(buf));
+// A line in the log of the host.
+//
+// The key and the English fallback are given here, and the text is made of
+// them by the localizer, so the Chinese of the catalog and the English of
+// the source are two views of one message.
+void Log(Ctx& ctx, uint32_t level, std::string_view text) noexcept {
+    try {
+        if (ctx.core && ctx.core->log)
+            ctx.core->log(ctx.core->user, level, StringView(text));
+    } catch (...) {}
 }
 
-bool rd_u64(const CabbirdCoreServiceV1* core, uintptr_t addr, uint64_t* out) {
-    if (!core || !core->read_memory || !out) return false;
-    CabbirdMutableByteSpanV1 dst{reinterpret_cast<uint8_t*>(out), 8};
-    return core->read_memory(core->user, addr, dst).code == CABBIRD_STATUS_V1_OK;
-}
-
-bool rd_u32(const CabbirdCoreServiceV1* core, uintptr_t addr, uint32_t* out) {
-    if (!core || !core->read_memory || !out) return false;
-    CabbirdMutableByteSpanV1 dst{reinterpret_cast<uint8_t*>(out), 4};
-    return core->read_memory(core->user, addr, dst).code == CABBIRD_STATUS_V1_OK;
-}
-
-CabbirdIl2CppClassV1* find_class(const CabbirdIl2CppApiV1* api, const char* ns, const char* name) {
-    if (!api || !api->il2cpp_domain_get || !api->il2cpp_domain_get_assemblies ||
-        !api->il2cpp_assembly_get_image || !api->il2cpp_class_from_name) {
-        return nullptr;
-    }
-    CabbirdIl2CppDomainV1* domain = api->il2cpp_domain_get();
-    if (!domain) return nullptr;
-    size_t count = 0;
-    const CabbirdIl2CppAssemblyV1** assemblies = api->il2cpp_domain_get_assemblies(domain, &count);
-    if (!assemblies || count == 0) return nullptr;
-    for (size_t i = 0; i < count; ++i) {
-        if (!assemblies[i]) continue;
-        CabbirdIl2CppImageV1* image = api->il2cpp_assembly_get_image(assemblies[i]);
-        if (!image) continue;
-        CabbirdIl2CppClassV1* klass = api->il2cpp_class_from_name(image, ns, name);
-        if (klass) return klass;
-    }
-    return nullptr;
+// What the fill saw, said every half minute. This plugin has no window of
+// its own, so this line is the only thing that says whether it is doing
+// anything at all, and what it saw when it did nothing.
+void report(Ctx& ctx) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now - ctx.last_report < std::chrono::seconds(kReportIntervalSeconds)) return;
+    ctx.last_report = now;
+    const std::string counts[]{std::to_string(ctx.living), std::to_string(ctx.filled),
+                               std::to_string(ctx.cleared)};
+    const std::string_view arguments[]{counts[0], counts[1], counts[2]};
+    Log(ctx, 1, ctx.text.Format("log.filled",
+        "No Skill Cooldown: {0} living things, {1} of them the player's, {2} cleared",
+        arguments));
 }
 
 bool resolve_metadata(const CabbirdIl2CppApiV1* api, Ctx* ctx) {
     if (!api || !api->il2cpp_class_get_method_from_name || !api->il2cpp_runtime_invoke) {
-        if (ctx->logged_error != 1) { logv(ctx->core, 2, "nsc: il2cpp api missing methods"); ctx->logged_error = 1; }
+        if (ctx->logged_error != 1) {
+            Log(*ctx, 2, ctx->text.Text("log.api_missing",
+                "No Skill Cooldown: IL2CPP metadata APIs unavailable"));
+            ctx->logged_error = 1;
+        }
         return false;
     }
-    ctx->cls_skill_cd_mgr = find_class(api, kNs, kClsSkillCDManager);
+    cabbird::sdk::il2cpp::Context runtime(*api);
+    ctx->cls_skill_cd_mgr = runtime.FindClassAnyImage(kNs, kClsSkillCDManager);
     ctx->m_clear_all = ctx->cls_skill_cd_mgr
         ? api->il2cpp_class_get_method_from_name(ctx->cls_skill_cd_mgr, kMClearAll, 1)
         : nullptr;
     if (!ctx->m_clear_all) {
-        if (ctx->logged_error != 3) { logv(ctx->core, 2, "nsc: ClearAllSkillCoolDown not found"); ctx->logged_error = 3; }
+        if (ctx->logged_error != 3) {
+            Log(*ctx, 2, ctx->text.Text("log.method_missing",
+                "No Skill Cooldown: cooldown reset method not found"));
+            ctx->logged_error = 3;
+        }
         return false;
     }
     // SP fill (AliveProperty) and charge fill (SkillProperty -> Skill -> CoolDown).
-    ctx->cls_alive_property = find_class(api, kNs, kClsAliveProperty);
-    ctx->cls_skill_property = find_class(api, kNs, kClsSkillProperty);
-    ctx->cls_cool_down = find_class(api, kNs, kClsCoolDown);
+    ctx->cls_alive_property = runtime.FindClassAnyImage(kNs, kClsAliveProperty);
+    ctx->cls_skill_property = runtime.FindClassAnyImage(kNs, kClsSkillProperty);
+    ctx->cls_cool_down = runtime.FindClassAnyImage(kNs, kClsCoolDown);
     if (ctx->cls_alive_property) {
         ctx->m_get_max_sp = api->il2cpp_class_get_method_from_name(ctx->cls_alive_property, kMGetMaxSp, 0);
         ctx->m_set_sp = api->il2cpp_class_get_method_from_name(ctx->cls_alive_property, kMSetSp, 2);
@@ -156,9 +230,15 @@ bool resolve_metadata(const CabbirdIl2CppApiV1* api, Ctx* ctx) {
     if (ctx->cls_cool_down) {
         ctx->m_set_current_charge = api->il2cpp_class_get_method_from_name(ctx->cls_cool_down, kMSetCurrentCharge, 1);
         ctx->f_charge_max = api->il2cpp_class_get_field_from_name(ctx->cls_cool_down, kFChargeMax);
+        if (ctx->f_charge_max && runtime.TypeName(
+                api->il2cpp_field_get_type(ctx->f_charge_max)) != "System.Int32")
+            ctx->f_charge_max = nullptr;
     }
     ctx->metadata_ok.store(true, std::memory_order_relaxed);
-    if (ctx->logged_error != 0) { logv(ctx->core, 1, "nsc: metadata ready"); ctx->logged_error = 0; }
+    if (ctx->logged_error != 0) {
+        Log(*ctx, 1, ctx->text.Text("log.ready", "No Skill Cooldown: metadata ready"));
+        ctx->logged_error = 0;
+    }
     return true;
 }
 
@@ -217,24 +297,35 @@ void fill_charge(const CabbirdIl2CppApiV1* api, Ctx* ctx, uint64_t aliveData) {
     if (exc || !skillProp) return;
     CabbirdIl2CppObjectV1* skills = api->il2cpp_runtime_invoke(ctx->m_get_skills, skillProp, nullptr, &exc);
     if (exc || !skills) return;
-    uint64_t items = 0;
-    uint32_t size = 0;
-    if (!rd_u64(ctx->core, reinterpret_cast<uintptr_t>(skills) + kListItems, &items) || !ptr_ok(items)) return;
-    if (!rd_u32(ctx->core, reinterpret_cast<uintptr_t>(skills) + kListSize, &size)) return;
-    if (size == 0 || size > 64) return;
-    for (uint32_t i = 0; i < size; ++i) {
-        uint64_t skill = 0;
-        if (!rd_u64(ctx->core, items + kArrayData + static_cast<uint64_t>(i) * 8, &skill) || !ptr_ok(skill)) continue;
+    // Use the managed collection contract instead of assuming List<T>/array offsets.
+    cabbird::sdk::il2cpp::Context runtime(*api);
+    auto* listClass = api->il2cpp_object_get_class(skills);
+    const auto* getCount = runtime.FindMethodBySignature(listClass, "get_Count", {});
+    const auto* getItem = runtime.FindMethodBySignature(listClass, "get_Item", {"System.Int32"});
+    if (!getCount || !getItem ||
+        runtime.TypeName(api->il2cpp_method_get_return_type(getCount)) != "System.Int32") return;
+    auto itemType = runtime.TypeName(api->il2cpp_method_get_return_type(getItem));
+    std::replace(itemType.begin(), itemType.end(), '/', '.');
+    if (itemType != "Lens.Gameplay.Modules.BigWorld.SkillProperty.Skill") return;
+    CabbirdIl2CppObjectV1* boxedCount = nullptr;
+    if (!runtime.Invoke(getCount, skills, nullptr, &boxedCount) || !boxedCount) return;
+    const auto* count = static_cast<const int32_t*>(api->il2cpp_object_unbox(boxedCount));
+    if (!count || *count <= 0 || *count > 64) return;
+    const int32_t size = *count;
+    for (int32_t i = 0; i < size; ++i) {
+        CabbirdIl2CppObjectV1* skill = nullptr;
+        void* itemArgs[]{&i};
+        if (!runtime.Invoke(getItem, skills, itemArgs, &skill) || !skill) continue;
         if (!ctx->m_get_cool_down) {
             CabbirdIl2CppClassV1* skill_klass = api->il2cpp_object_get_class(
-                reinterpret_cast<CabbirdIl2CppObjectV1*>(skill));
+                skill);
             if (skill_klass) {
                 ctx->m_get_cool_down = api->il2cpp_class_get_method_from_name(skill_klass, kMGetCoolDown, 0);
             }
         }
         if (!ctx->m_get_cool_down) continue;
         CabbirdIl2CppObjectV1* coolDown = api->il2cpp_runtime_invoke(
-            ctx->m_get_cool_down, reinterpret_cast<CabbirdIl2CppObjectV1*>(skill), nullptr, &exc);
+            ctx->m_get_cool_down, skill, nullptr, &exc);
         if (exc || !coolDown) { exc = nullptr; continue; }
         int32_t cmax = 0;
         api->il2cpp_field_get_value(coolDown, ctx->f_charge_max, &cmax);
@@ -246,61 +337,147 @@ void fill_charge(const CabbirdIl2CppApiV1* api, Ctx* ctx, uint64_t aliveData) {
 }
 
 // Enumerate the entity source and fill the controlled character, heroes and the pet.
-// Each target is identified by its data-class name via the entities `lookup`, and the
-// managed object address is the entity's own id.
-void fill_all_entities(const CabbirdIl2CppApiV1* api, Ctx* ctx) {
-    if (!ctx->entities || !ctx->entities->entity_count || !ctx->entities->entity_at ||
-        !ctx->entities->lookup) return;
-    const uint32_t count = ctx->entities->entity_count(ctx->entities->user);
-    if (count == 0 || count > 4096) return;
-    uint32_t cleared = 0;
-    uint32_t pets = 0;
-    for (uint32_t i = 0; i < count; ++i) {
-        CabbirdUnityEntityV1 e{};
-        e.struct_size = sizeof(e);
-        if (ctx->entities->entity_at(ctx->entities->user, i, &e).code != CABBIRD_STATUS_V1_OK) continue;
-        const uint64_t key = e.entity_id;
-        if (!ptr_ok(key)) continue;
-        CabbirdUnityEntitiesLookupV1 lk{};
-        lk.struct_size = sizeof(lk);
-        if (ctx->entities->lookup(ctx->entities->user, key, &lk).code != CABBIRD_STATUS_V1_OK) continue;
-        if (!std::strstr(lk.data_class, "PlayerData") &&
-            !std::strstr(lk.data_class, "HeroData") &&
-            !std::strstr(lk.data_class, "Pet") &&
-            !std::strstr(lk.data_class, "Kibo")) continue;
-        // `e.entity_id` is the managed data object's address.
-        const uint64_t data = key;
-        if (!ptr_ok(data)) continue;
-        ++pets;
-        if (clear_one(api, ctx, data)) ++cleared;
-        fill_charge(api, ctx, data);
-    }
-    if (!ctx->logged_entities) {
-        logv(ctx->core, 1, "nsc: entities filled (%u entities, %u cleared)", pets, cleared);
-        ctx->logged_entities = true;
+// Each target is identified by its data-class name, and the managed object address is
+// the address of that data object.
+// The entities the plugin works on.
+//
+// THE GAME'S OWN LIST OF THE LIVING CREATURES, NOT THE HOST'S LIST.
+//
+// The host publishes a list of the entities of the world, and it refuses to
+// publish it once the game's own list has grown past a bound that has
+// nothing to do with the entities: a List<T> keeps the array it grew to
+// and never gives the space back, so a long session passes the bound and
+// never comes back from it. The game keeps a list of the living entities of
+// its own, and it is read here, so the plugin works with any host.
+//
+// The methods are resolved apart from the rest of the metadata, for the
+// classes of the world are not loaded when the plugin starts.
+bool ResolveEntities(const CabbirdIl2CppApiV1* api, Ctx* ctx) {
+    cabbird::sdk::il2cpp::Context runtime(*api);
+    auto* manager = runtime.FindClassAnyImage(kNs, "EntityManager");
+    if (!manager) return false;
+    auto* handle = runtime.FindClassAnyImage(kNs, "EntityHandle");
+    if (!handle) return false;
+    ctx->m_handle_valid = api->il2cpp_class_get_method_from_name(handle, "IsValid", 0);
+    ctx->m_handle_entity = api->il2cpp_class_get_method_from_name(handle, "get_entity", 0);
+    // The manager is a singleton and keeps itself in a static field of its
+    // base, and the list of the entities is a field of the manager itself.
+    ctx->f_manager_instance = runtime.FindField(manager, "p_instance");
+    ctx->f_entity_list = runtime.FindField(manager, "m_entityList");
+    auto* entity = runtime.FindClassAnyImage(kNs, "Entity");
+    if (entity) ctx->f_entity_data = runtime.FindField(entity, "data");
+    auto* world = runtime.FindClassAnyImage(kNs, "WorldEntity");
+    if (world) ctx->f_world_data = runtime.FindField(world, "worldData");
+    const bool ready = ctx->f_manager_instance && ctx->f_entity_list && ctx->m_handle_valid &&
+                       ctx->m_handle_entity && ctx->f_entity_data;
+    // The lookup walks every loaded image of the game, and it is done on the
+    // thread of the game, so it is done once and not on every fill.  The
+    // classes of the world are not loaded when the plugin starts, so the
+    // lookup is done again until it has found them.
+    if (ready) ctx->entities_ok = true;
+    return ready;
+}
+
+// The data objects of the character, the heroes and the pets.
+//
+// The list of the manager holds every entity of the world, and the three
+// classes that are the player's own are the ones the plugin works on.
+void FindTargets(const CabbirdIl2CppApiV1* api, Ctx& ctx) {
+    ctx.targets.clear();
+    ctx.living = 0;
+    if (!ctx.f_manager_instance || !ctx.f_entity_list) return;
+    // The manager is torn down and made again on a change of the scene, so
+    // the value of the slot is read every time and never kept.
+    std::uintptr_t instance = 0;
+    api->il2cpp_field_static_get_value(ctx.f_manager_instance, &instance);
+    if (!instance) return;
+    void* list = nullptr;
+    api->il2cpp_field_get_value(reinterpret_cast<CabbirdIl2CppObjectV1*>(instance),
+                                 ctx.f_entity_list, &list);
+    if (!list) return;
+    cabbird::sdk::il2cpp::Context runtime(*api);
+    auto* list_class = api->il2cpp_object_get_class(static_cast<CabbirdIl2CppObjectV1*>(list));
+    if (!list_class) return;
+    const auto* get_count = runtime.FindMethodBySignature(list_class, "get_Count", {});
+    const auto* get_item = runtime.FindMethodBySignature(list_class, "get_Item", {"System.Int32"});
+    if (!get_count || !get_item) return;
+    CabbirdIl2CppObjectV1* boxed_count = nullptr;
+    if (!runtime.Invoke(get_count, static_cast<CabbirdIl2CppObjectV1*>(list), nullptr, &boxed_count) ||
+        !boxed_count) return;
+    const auto* count = static_cast<const std::int32_t*>(api->il2cpp_object_unbox(boxed_count));
+    if (!count || *count <= 0) return;
+    ctx.living = static_cast<std::uint32_t>(*count);
+    const std::int32_t size = *count > kMaximumLiving ? kMaximumLiving : *count;
+    for (std::int32_t index = 0; index < size; ++index) {
+        std::int32_t item_index = index;
+        void* item_args[]{&item_index};
+        CabbirdIl2CppObjectV1* handle = nullptr;
+        if (!runtime.Invoke(get_item, static_cast<CabbirdIl2CppObjectV1*>(list), item_args, &handle) ||
+            !handle) continue;
+        // A handle that is not valid any more stands for a thing that is
+        // gone, and its data is not there any more.
+        bool valid{};
+        if (!InvokeBool(api, ctx.m_handle_valid, handle, valid) || !valid) continue;
+        CabbirdIl2CppObjectV1* entity = nullptr;
+        if (!runtime.Invoke(ctx.m_handle_entity, handle, nullptr, &entity) || !entity) continue;
+        void* data = nullptr;
+        if (ctx.f_entity_data) api->il2cpp_field_get_value(entity, ctx.f_entity_data, &data);
+        if (!data && ctx.f_world_data) api->il2cpp_field_get_value(entity, ctx.f_world_data, &data);
+        if (!data) continue;
+        const std::string name = ClassNameOf(api, static_cast<CabbirdIl2CppObjectV1*>(data));
+        if (name != "PlayerData" && name != "HeroData" && name != "PetData") continue;
+        ctx.targets.push_back(reinterpret_cast<std::uint64_t>(data));
     }
 }
 
-CabbirdStatusV1 CABBIRD_CALL runtime_tick(void* user, const CabbirdIl2CppApiV1* api) {
-    Ctx* ctx = static_cast<Ctx*>(user);
-    if (!ctx || !api) return Ok();
+void fill_all_entities(const CabbirdIl2CppApiV1* api, Ctx* ctx) {
+    ctx->filled = 0;
+    ctx->cleared = 0;
+    if (!ctx->entities_ok && !ResolveEntities(api, ctx)) {
+        report(*ctx);
+        return;
+    }
+    FindTargets(api, *ctx);
+    for (const auto data : ctx->targets) {
+        if (!ptr_ok(data)) continue;
+        ++ctx->filled;
+        if (clear_one(api, ctx, data)) ++ctx->cleared;
+        fill_charge(api, ctx, data);
+    }
+    report(*ctx);
+}
 
-    if (!ctx->metadata_ok.load(std::memory_order_relaxed)) {
-        if (!resolve_metadata(api, ctx)) return Ok();
-    }
-    if (!ctx->core || !ctx->core->read_memory) {
-        if (ctx->logged_error != 5) { logv(ctx->core, 2, "nsc: core.read_memory missing"); ctx->logged_error = 5; }
+CabbirdStatusV1 CABBIRD_CALL runtime_tick(void* user, const CabbirdIl2CppApiV1* api) noexcept {
+    try {
+        Ctx* ctx = static_cast<Ctx*>(user);
+        if (!ctx || !api) return Ok();
+        if (api->struct_size < sizeof(*api) || api->api_version != 1 ||
+            !api->il2cpp_class_get_methods || !api->il2cpp_method_get_name ||
+            !api->il2cpp_method_get_param_count || !api->il2cpp_method_get_param ||
+            !api->il2cpp_method_get_return_type || !api->il2cpp_class_get_parent ||
+            !api->il2cpp_type_get_name || !api->il2cpp_free || !api->il2cpp_object_unbox ||
+            !api->il2cpp_field_get_type)
+            return {CABBIRD_STATUS_V1_UNAVAILABLE, 0, {}};
+
+        if (!ctx->metadata_ok.load(std::memory_order_relaxed)) {
+            if (!resolve_metadata(api, ctx)) return Ok();
+        }
+        if (ctx->enabled.load(std::memory_order_relaxed)) {
+            // The fill walks every entity of the game, so it is done on an
+            // interval and not on every frame.
+            const auto now = std::chrono::steady_clock::now();
+            if (now - ctx->last_fill >= std::chrono::milliseconds(kFillIntervalMilliseconds)) {
+                ctx->last_fill = now;
+                fill_all_entities(api, ctx);
+            }
+        }
         return Ok();
-    }
-    if (ctx->enabled.load(std::memory_order_relaxed)) {
-        fill_all_entities(api, ctx);
-    }
-    return Ok();
+    } catch (...) { return {CABBIRD_STATUS_V1_FAILED, 0, {}}; }
 }
 
 CabbirdStatusV1 CABBIRD_CALL Load(const CabbirdHostApiV1* host, void** context) {
     if (!host || !context) return {CABBIRD_STATUS_V1_INVALID_ARGUMENT, 0, {nullptr, 0}};
-    Ctx* ctx = new (std::nothrow) Ctx();
+    Ctx* ctx = new (std::nothrow) Ctx(host);
     if (!ctx) return {CABBIRD_STATUS_V1_FAILED, 0, {nullptr, 0}};
     *context = ctx;
 
@@ -309,10 +486,6 @@ CabbirdStatusV1 CABBIRD_CALL Load(const CabbirdHostApiV1* host, void** context) 
                                                       CABBIRD_CORE_SERVICE_V1_VERSION).get();
     ctx->il2cpp = services.Query<CabbirdIl2CppServiceV1>(CABBIRD_IL2CPP_SERVICE_V1_ID,
                                                          CABBIRD_IL2CPP_SERVICE_V1_VERSION).get();
-    ctx->entities = services.Query<CabbirdUnityEntitiesServiceV1>(CABBIRD_UNITY_ENTITIES_SERVICE_V1_ID,
-                                                                  CABBIRD_UNITY_ENTITIES_SERVICE_V1_VERSION).get();
-    logv(ctx->core, 1, "nsc: load core=%d il2cpp=%d entities=%d",
-         ctx->core ? 1 : 0, ctx->il2cpp ? 1 : 0, ctx->entities ? 1 : 0);
     return Ok();
 }
 
@@ -333,16 +506,21 @@ void CABBIRD_CALL Unload(void* context) {
 }
 
 void CABBIRD_CALL Update(void* context, double /*delta_seconds*/) {
-    Ctx* ctx = static_cast<Ctx*>(context);
-    if (!ctx || !ctx->il2cpp || !ctx->il2cpp->with_runtime) return;
+    try {
+        Ctx* ctx = static_cast<Ctx*>(context);
+        if (!ctx || !ctx->il2cpp || !ctx->il2cpp->with_runtime) return;
 
-    const CabbirdStatusV1 st = ctx->il2cpp->with_runtime(ctx->il2cpp->user, runtime_tick, ctx);
-    if (st.code != CABBIRD_STATUS_V1_OK) {
-        if (ctx->logged_error != 100 + (int)st.code) {
-            logv(ctx->core, 2, "nsc: with_runtime status=%d", (int)st.code);
-            ctx->logged_error = 100 + (int)st.code;
+        const CabbirdStatusV1 st = ctx->il2cpp->with_runtime(ctx->il2cpp->user, runtime_tick, ctx);
+        if (st.code != CABBIRD_STATUS_V1_OK) {
+            if (ctx->logged_error != 100 + (int)st.code) {
+                const std::string status = std::to_string(st.code);
+                const std::string_view arguments[]{status};
+                Log(*ctx, 2, ctx->text.Format("log.runtime_failed",
+                    "No Skill Cooldown: runtime access failed ({0})", arguments));
+                ctx->logged_error = 100 + (int)st.code;
+            }
         }
-    }
+    } catch (...) {}
 }
 
 void CABBIRD_CALL Draw(void* /*context*/, const CabbirdUiServiceV1* /*ui*/) {
@@ -353,7 +531,8 @@ void CABBIRD_CALL Draw(void* /*context*/, const CabbirdUiServiceV1* /*ui*/) {
 
 CABBIRD_SDK_EXPORT CabbirdStatusV1 CABBIRD_CALL CabbirdPluginEntryV1(
     CabbirdPluginDescriptorV1* descriptor) {
-    if (!descriptor || descriptor->struct_size < sizeof(*descriptor)) {
+    if (!descriptor || descriptor->struct_size < sizeof(*descriptor) ||
+        descriptor->api_major != CABBIRD_PLUGIN_API_V1_MAJOR) {
         return {CABBIRD_STATUS_V1_INVALID_ARGUMENT, 0, {nullptr, 0}};
     }
     *descriptor = {
