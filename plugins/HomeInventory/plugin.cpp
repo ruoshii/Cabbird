@@ -171,7 +171,10 @@ struct Context final {
     // The step of the export that runs now.
     int step{};
     // The time the last export ended, for the timer of the refresh.
-    ULONGLONG lastExport{};
+    // When the last attempt at the export was made, and not when it
+    // succeeded, for the game is not ready at the beginning and the write
+    // fails then.
+    ULONGLONG lastAttempt{};
     // The last data that was written down, for it is not written twice.
     std::string lastGoods;
     std::string lastPets;
@@ -1144,6 +1147,7 @@ void DrawRelease(Context& c, const CabbirdUiServiceV1* ui) {
 CabbirdStatusV1 ExportStep(void* user, const CabbirdIl2CppApiV1* api) noexcept {
     auto& c = *static_cast<Context*>(user);
     try {
+        c.lastAttempt = GetTickCount64();
         const Runtime runtime(*api);
         // The manager of the Lua of the game, and the check that the Lua has
         // started at all.
@@ -1279,7 +1283,6 @@ CabbirdStatusV1 ExportStep(void* user, const CabbirdIl2CppApiV1* api) noexcept {
             c.lastPets = result;
             ++c.report.exports;
         }
-        c.lastExport = GetTickCount64();
         {
             std::scoped_lock lock(c.stateMutex);
             c.report.stage = "done";
@@ -1417,7 +1420,9 @@ CabbirdStatusV1 Start(void* raw) noexcept {
         if (!Succeeded(status)) return status;
         g_active.store(&c, std::memory_order_release);
         c.running.store(true, std::memory_order_release);
-        c.requested.store(true, std::memory_order_release);
+        // The data is written down when the player asks for it, and not
+        // when the plugin is loaded, for the game is not ready then and the
+        // write would fail.
         return Success();
     } catch (...) {
         return {CABBIRD_STATUS_V1_FAILED, 0, {nullptr, 0}};
@@ -1468,8 +1473,8 @@ void Update(void* raw, double) noexcept {
             // when the refresh is on and its time has come.
             if (c.requested.exchange(false)) {
                 c.step = 0;
-            } else if (c.settings.autoRefresh && c.lastExport != 0 &&
-                       GetTickCount64() - c.lastExport >= c.settings.refreshSeconds * 1000) {
+            } else if (c.settings.autoRefresh &&
+                       GetTickCount64() - c.lastAttempt >= c.settings.refreshSeconds * 1000) {
                 c.step = 0;
                 c.lastGoods.clear();
                 c.lastPets.clear();
