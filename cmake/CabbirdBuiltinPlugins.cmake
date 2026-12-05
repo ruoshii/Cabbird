@@ -108,6 +108,51 @@ cabbird_add_plugin(NoSkillCD
     MANIFEST plugins/NoSkillCD/manifest.json
     PACKAGE_NAME NoSkillCD)
 
+cabbird_add_plugin(BattleStats
+    SOURCES plugins/BattleStats/plugin.cpp
+    MANIFEST plugins/BattleStats/manifest.json
+    PACKAGE_NAME BattleStats)
+
+cabbird_add_plugin(AutoWaypoints
+    SOURCES plugins/AutoWaypoints/plugin.cpp
+    MANIFEST plugins/AutoWaypoints/manifest.json
+    PACKAGE_NAME AutoWaypoints)
+
+cabbird_add_plugin(HideUi
+    SOURCES plugins/HideUi/plugin.cpp
+    MANIFEST plugins/HideUi/manifest.json
+    PACKAGE_NAME HideUi)
+
+cabbird_add_plugin(HeroGrade
+    SOURCES plugins/HeroGrade/plugin.cpp
+    MANIFEST plugins/HeroGrade/manifest.json
+    PACKAGE_NAME HeroGrade)
+
+cabbird_add_plugin(UnlockSkin
+    SOURCES plugins/UnlockSkin/plugin.cpp
+    MANIFEST plugins/UnlockSkin/manifest.json
+    PACKAGE_NAME UnlockSkin)
+
+cabbird_add_plugin(NoPeek
+    SOURCES plugins/NoPeek/plugin.cpp
+    MANIFEST plugins/NoPeek/manifest.json
+    PACKAGE_NAME NoPeek)
+
+cabbird_add_plugin(CombatExtras
+    SOURCES plugins/CombatExtras/plugin.cpp
+    MANIFEST plugins/CombatExtras/manifest.json
+    PACKAGE_NAME CombatExtras)
+
+cabbird_add_plugin(KillAura
+    SOURCES plugins/KillAura/plugin.cpp
+    MANIFEST plugins/KillAura/manifest.json
+    PACKAGE_NAME KillAura)
+
+cabbird_add_plugin(MobVacuum
+    SOURCES plugins/MobVacuum/plugin.cpp
+    MANIFEST plugins/MobVacuum/manifest.json
+    PACKAGE_NAME MobVacuum)
+
 cabbird_add_plugin(AutoPuzzle
     SOURCES plugins/AutoPuzzle/plugin.cpp
     MANIFEST plugins/AutoPuzzle/manifest.json
@@ -143,3 +188,57 @@ if(TARGET cabbird_platform_preview)
         add_dependencies(cabbird_platform_preview ${cabbird_plugin_target}_preview_package)
     endforeach()
 endif()
+
+cabbird_add_plugin(CombatTweaks
+    SOURCES plugins/CombatTweaks/plugin.cpp
+            plugins/CombatTweaks/instant_stun.cpp
+            plugins/CombatTweaks/always_crit.cpp
+            plugins/CombatTweaks/infinite_dash.cpp
+            plugins/CombatTweaks/time_scale.cpp
+            plugins/CombatTweaks/attack_speed.cpp
+            plugins/CombatTweaks/dumb_enemies.cpp
+    MANIFEST plugins/CombatTweaks/manifest.json
+    PACKAGE_NAME CombatTweaks)
+target_link_libraries(CombatTweaks PRIVATE nlohmann_json::nlohmann_json)
+
+cabbird_add_plugin(MapMarkers
+    SOURCES plugins/MapMarkers/plugin.cpp
+    MANIFEST plugins/MapMarkers/manifest.json
+    PACKAGE_NAME MapMarkers)
+target_link_libraries(MapMarkers PRIVATE nlohmann_json::nlohmann_json)
+
+
+cabbird_add_plugin(RarityScan
+    SOURCES plugins/RarityScan/plugin.cpp plugins/RarityScan/pet_catch.cpp
+    MANIFEST plugins/RarityScan/manifest.json
+    PACKAGE_NAME RarityScan)
+target_link_libraries(RarityScan PRIVATE nlohmann_json::nlohmann_json)
+
+cabbird_add_plugin(HomeInventory
+    SOURCES plugins/HomeInventory/plugin.cpp
+            plugins/HomeInventory/release_assist.cpp
+            plugins/HomeInventory/release_scan.cpp
+    MANIFEST plugins/HomeInventory/manifest.json
+    PACKAGE_NAME HomeInventory)
+target_link_libraries(HomeInventory PRIVATE nlohmann_json::nlohmann_json)
+set(HOMEINVENTORY_LUA_DIR "${CMAKE_CURRENT_LIST_DIR}/../plugins/HomeInventory/lua")
+set(HOMEINVENTORY_LUA_HEADER "${CMAKE_CURRENT_BINARY_DIR}/HomeInventoryLuaScripts.hpp")
+add_custom_command(
+    OUTPUT "${HOMEINVENTORY_LUA_HEADER}"
+    COMMAND ${CMAKE_COMMAND}
+            -DSOURCE_DIR=${HOMEINVENTORY_LUA_DIR}
+            -DOUTPUT=${HOMEINVENTORY_LUA_HEADER}
+            -P "${CMAKE_CURRENT_LIST_DIR}/EmbedPluginLua.cmake"
+    DEPENDS ${HOMEINVENTORY_LUA_DIR}/export.lua
+            ${HOMEINVENTORY_LUA_DIR}/pet_init.lua
+            ${HOMEINVENTORY_LUA_DIR}/pet_batch.lua
+            ${HOMEINVENTORY_LUA_DIR}/pet_finish.lua
+            ${HOMEINVENTORY_LUA_DIR}/release_scan.lua
+            ${HOMEINVENTORY_LUA_DIR}/release_do.lua
+            ${HOMEINVENTORY_LUA_DIR}/release_check.lua
+            "${CMAKE_CURRENT_LIST_DIR}/EmbedPluginLua.cmake"
+            "${CMAKE_CURRENT_LIST_DIR}/EmbedBytes.cmake"
+    COMMENT "Embedding the Lua scripts of HomeInventory"
+    VERBATIM)
+target_sources(HomeInventory PRIVATE "${HOMEINVENTORY_LUA_HEADER}")
+target_include_directories(HomeInventory PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
