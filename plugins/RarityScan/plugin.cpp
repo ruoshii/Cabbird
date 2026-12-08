@@ -157,8 +157,8 @@ constexpr auto kEntityType = "Lens.Gameplay.Modules.BigWorld.Entity";
 // needs a moment to travel and to load the area the pet stands in.
 constexpr ULONGLONG kCatchTravelMs = 800;
 
-// How long the answer of the server is waited for, in milliseconds.
-constexpr ULONGLONG kCatchAnswerMs = 20000;
+// Search for the selected pet for at most three seconds per attempt.
+constexpr ULONGLONG kCatchAnswerMs = 3000;
 
 // How many times a catch is tried at the place of a row before the plugin
 // gives up. A try that finds the pet asks the server for a catch, and one
